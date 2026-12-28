@@ -1,0 +1,16 @@
+/instasee/scripts/vendor/
+/InstaSee-output/
+__pycache__/
+/.speech-runtime/
+/.models/
+/.venv/
+/dist/
+/.env*
+*.mp4
+*.m4a
+*.wav
+*.webm
+*.part
+*.info.json
+*.zip
+cookies*.txt
