@@ -9,6 +9,29 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 
+class DNSFailure(Exception):
+    """The downloader could not resolve a host in this execution environment."""
+
+
+def run_downloader(command, work):
+    result = subprocess.run(command, cwd=work, timeout=240, stderr=subprocess.PIPE,
+                            text=True, errors="replace")
+    if result.returncode:
+        # A recoverable DNS warning may precede an unrelated terminal error.
+        error = result.stderr.rsplit("ERROR:", 1)[-1]
+        if re.search(r"could not resolve (?:host|proxy)|failed to resolve|getaddrinfo failed|"
+                     r"temporary failure in name resolution|name or service not known|"
+                     r"nodename nor servname provided|timeout while contacting DNS servers|"
+                     r"\b(?:EAI_AGAIN|ENOTFOUND|WSAHOST_NOT_FOUND)\b|\bcurl: \([56]\)",
+                     error, re.I):
+            raise DNSFailure("Host lookup failed. In a restricted Codex session request "
+                             "network access for this command and retry once. "
+                             "This does not establish that the Reel is private or missing.")
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+    result.check_returncode()
+
+
 def canonical(link):
     p = urlsplit(link.strip())
     if p.scheme != "https" or p.netloc.lower() not in {
@@ -37,23 +60,29 @@ def probe(path):
             "has_audio": "audio" in kinds}
 
 
-def fetch(link, speech=False):
+def fetch(link, speech=False, check=False):
     url, code = canonical(link)
     dest = Path.cwd() / "InstaSee-output" / code
-    dest.mkdir(parents=True, exist_ok=True)
     out = dest / ("spoken.mp4" if speech else "visual.mp4")
-    if out.exists():
+    if not check and out.exists():
         return probe(out)
-    with TemporaryDirectory(dir=dest) as work:
+    if not check:
+        dest.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=None if check else dest) as work:
         video = "bestvideo[ext=mp4][acodec=none]"
         formats = f"{video}+bestaudio[ext=m4a]/best[ext=mp4]/{video}" if speech else video
-        subprocess.run([
+        command = [
             sys.executable, "-B", "-P", "-m", "yt_dlp", "--ignore-config",
             "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--playlist-items", "1",
             "--socket-timeout", "18", "--retries", "1", "--extractor-retries", "1",
             "--no-overwrites", "--no-progress", "--no-mtime",
-            "--merge-output-format", "mp4", "-f", formats, "-o", "clip.%(ext)s", "--", url
-        ], cwd=work, check=True, timeout=240)
+            "--merge-output-format", "mp4", "-f", formats, "-o", "clip.%(ext)s"
+        ]
+        if check:
+            command.append("--simulate")
+        run_downloader([*command, "--", url], work)
+        if check:
+            return {"id": code, "metadata_accessible": True, "downloaded": False}
         clip = Path(work) / "clip.mp4"
         meta = probe(clip)
         if speech and not meta["has_audio"]:
@@ -66,10 +95,15 @@ def fetch(link, speech=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("link")
+    parser.add_argument("--check", action="store_true",
+                        help="Check live Instagram metadata and format selection, ignoring saved files")
     parser.add_argument("--speech", action="store_true",
                         help="Include the original spoken track of a speech video")
     args = parser.parse_args()
     try:
-        print(json.dumps(fetch(args.link, args.speech), ensure_ascii=False))
+        print(json.dumps(fetch(args.link, args.speech, args.check), ensure_ascii=False))
+    except DNSFailure as error:
+        print(json.dumps({"error": "DNS_LOOKUP_FAILED", "message": str(error)}), file=sys.stderr)
+        sys.exit(75)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

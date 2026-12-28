@@ -4,15 +4,47 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
-from instasee.scripts.fetch import canonical, probe
+from instasee.scripts.fetch import DNSFailure, canonical, fetch, probe, run_downloader
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstaSeeTest(unittest.TestCase):
+    @patch("instasee.scripts.fetch.subprocess.run")
+    def test_dns_errors(self, run):
+        for error in ("curl: (6) Could not resolve host: www.instagram.com",
+                      "[Errno 11001] getaddrinfo failed", "Failed to resolve 'cdninstagram.com'",
+                      "Temporary failure in name resolution"):
+            with self.subTest(error=error), self.assertRaises(DNSFailure):
+                run.return_value = subprocess.CompletedProcess([], 1, stderr="ERROR: " + error)
+                run_downloader([], ".")
+
+    @patch("instasee.scripts.fetch.sys.stderr")
+    @patch("instasee.scripts.fetch.subprocess.run")
+    def test_dns_warning_is_not_a_terminal_error(self, run, stderr):
+        warning = "WARNING: curl: (6) Could not resolve host\n"
+        run.return_value = subprocess.CompletedProcess([], 0, stderr=warning)
+        run_downloader([], ".")
+        run.return_value = subprocess.CompletedProcess([], 1, stderr=warning+"ERROR: Login required")
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_downloader([], ".")
+
+    @patch("instasee.scripts.fetch.run_downloader")
+    def test_check_bypasses_cache_without_writing(self, run):
+        with tempfile.TemporaryDirectory() as work, patch.object(Path, "cwd", return_value=Path(work)):
+            cached = Path(work) / "InstaSee-output" / "Test_01" / "visual.mp4"
+            cached.parent.mkdir(parents=True)
+            cached.write_bytes(b"untouched")
+            result = fetch("https://www.instagram.com/reel/Test_01/", check=True)
+            self.assertTrue(result["metadata_accessible"])
+            self.assertFalse(result["downloaded"])
+            self.assertIn("--simulate", run.call_args.args[0])
+            self.assertEqual(cached.read_bytes(), b"untouched")
+
     def test_strip_tracking(self):
         for kind in ("p", "reel", "reels", "tv"):
             self.assertEqual(canonical(f"https://m.instagram.com/name/{kind}/Test_01/?x=1"),
