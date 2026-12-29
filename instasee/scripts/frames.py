@@ -56,6 +56,8 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--times", type=float, nargs="+")
     group.add_argument("--every", type=float)
+    group.add_argument("--review", action="store_true",
+                       help="Sample throughout the clip and at scene changes, without creating an archive")
     args = parser.parse_args()
     video = args.video.resolve(strict=True)
     info = subprocess.check_output([
@@ -71,6 +73,11 @@ def main():
         # Ignore floating point noise at exact frame boundaries.
         expr = "+".join(f"gte(t+1e-8,{t})*lt(prev_pts*TB+1e-8,{t})" for t in times)
         expr = f"if(isnan(prev_pts),gte(t+1e-8,{times[0]}),{expr})"
+    elif args.review:
+        # Inspect every decoded frame for cuts, retain at least one sample per second.
+        expr = ("isnan(prev_selected_t)+gte(t-prev_selected_t,0.99999)"
+                "+gt(scene,0.12)*gte(t-prev_selected_t,0.12)"
+                f"+gte(t,{max(0,duration-0.1)})*lt(prev_selected_t,{max(0,duration-0.1)})")
     else:
         step = args.every if args.every is not None else duration / 12
         if not math.isfinite(step) or step <= 0:
@@ -78,9 +85,10 @@ def main():
         expr = f"isnan(prev_selected_t)+gte(t+1e-8,selected_n*{step})"
     dest = args.output.resolve()
     dest.mkdir(parents=True, exist_ok=False)
+    scale = ",scale=720:1280:force_original_aspect_ratio=decrease" if args.review else ""
     result = subprocess.run([
         "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(video),
-        "-an", "-vf", f"setpts=PTS-STARTPTS,select='{expr}',showinfo",
+        "-an", "-vf", f"setpts=PTS-STARTPTS,select='{expr}',showinfo{scale}",
         "-fps_mode", "vfr", "-q:v", "2", "frame-%05d.jpg"
     ], cwd=dest, stderr=subprocess.PIPE, text=True, errors="replace")
     if result.returncode:
@@ -96,9 +104,10 @@ def main():
         writer.writerows((file.name, stamp(t), t) for file, t, _ in rows)
     for i in range(0, len(rows), 12):
         contact_sheet(rows[i:i+12], dest / f"sheet-{1 + i//12:02}.jpg", duration)
-    with ZipFile(dest / "frames.zip", "x") as archive:
-        for file in files + [dest / "timestamps.csv"]:
-            archive.write(file, file.name)
+    if not args.review:
+        with ZipFile(dest / "frames.zip", "x") as archive:
+            for file in files + [dest / "timestamps.csv"]:
+                archive.write(file, file.name)
     print(f"{len(files)} frames, {stamp(duration)} duration, output: {dest}")
     if args.times and len(files) != len(times):
         print("Some requested times share one frame or fall after the last frame. Check timestamps.csv.")

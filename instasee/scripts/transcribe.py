@@ -16,8 +16,11 @@ def transcribe(media, output, model_name, language):
     if not pcm:
         raise ValueError("The file contains no usable audio samples")
     cache = Path.home() / ".cache" / "instasee" / "models"
-    model = WhisperModel(model_name, device="cpu", compute_type="int8",
-                         download_root=str(cache))
+    settings = dict(device="cpu", compute_type="int8", download_root=str(cache))
+    try:
+        model = WhisperModel(model_name, local_files_only=True, **settings)
+    except FileNotFoundError:
+        model = WhisperModel(model_name, **settings)
     segments, info = model.transcribe(
         np.frombuffer(pcm, dtype="<f4"), language=language, vad_filter=True, beam_size=3,
         condition_on_previous_text=False,

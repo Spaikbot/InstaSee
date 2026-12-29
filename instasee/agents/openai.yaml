@@ -1,3 +1,4 @@
 interface:
   display_name: "InstaSee"
-  short_description: "Пересказ речи и разбор Instagram Reels по ссылке"
+  short_description: "Разбор постов Instagram и рекомендации для текущего проекта"
+  default_prompt: "Используй $instasee для разбора публикации и предложи, что улучшить в текущем проекте."

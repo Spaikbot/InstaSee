@@ -13,20 +13,42 @@ class DNSFailure(Exception):
     """The downloader could not resolve a host in this execution environment."""
 
 
+class ConnectionFailure(Exception):
+    """Network connection failed before a response could be read."""
+
+
+def is_dns_failure(error):
+    return bool(re.search(
+        r"could not resolve (?:host|proxy)|failed to resolve|getaddrinfo failed|"
+        r"temporary failure in name resolution|name or service not known|"
+        r"nodename nor servname provided|timeout while contacting DNS servers|"
+        r"\b(?:EAI_AGAIN|ENOTFOUND|WSAHOST_NOT_FOUND)\b|\bcurl: \([56]\)",
+        str(error), re.I))
+
+
+def network_error(error):
+    if is_dns_failure(error):
+        return "DNS_LOOKUP_FAILED"
+    if isinstance(error, (TimeoutError, ConnectionError)) or re.search(
+            r"curl: \((?:7|28)\)|failed to connect|could not connect|connection refused|"
+            r"(?:connect(?:ion)?|read) timed out|network is unreachable|proxyerror|"
+            r"\b(?:ETIMEDOUT|ECONNREFUSED|ENETUNREACH)\b", str(error), re.I):
+        return "NETWORK_CONNECTION_FAILED"
+    return None
+
+
 def run_downloader(command, work):
     result = subprocess.run(command, cwd=work, timeout=240, stderr=subprocess.PIPE,
                             text=True, errors="replace")
     if result.returncode:
         # A recoverable DNS warning may precede an unrelated terminal error.
         error = result.stderr.rsplit("ERROR:", 1)[-1]
-        if re.search(r"could not resolve (?:host|proxy)|failed to resolve|getaddrinfo failed|"
-                     r"temporary failure in name resolution|name or service not known|"
-                     r"nodename nor servname provided|timeout while contacting DNS servers|"
-                     r"\b(?:EAI_AGAIN|ENOTFOUND|WSAHOST_NOT_FOUND)\b|\bcurl: \([56]\)",
-                     error, re.I):
+        if is_dns_failure(error):
             raise DNSFailure("Host lookup failed. In a restricted Codex session request "
                              "network access for this command and retry once. "
                              "This does not establish that the Reel is private or missing.")
+        if network_error(error):
+            raise ConnectionFailure("Check whether this command has network access.")
     if result.stderr:
         sys.stderr.write(result.stderr)
     result.check_returncode()
@@ -104,6 +126,9 @@ if __name__ == "__main__":
         print(json.dumps(fetch(args.link, args.speech, args.check), ensure_ascii=False))
     except DNSFailure as error:
         print(json.dumps({"error": "DNS_LOOKUP_FAILED", "message": str(error)}), file=sys.stderr)
+        sys.exit(75)
+    except ConnectionFailure as error:
+        print(json.dumps({"error": "NETWORK_CONNECTION_FAILED", "message": str(error)}), file=sys.stderr)
         sys.exit(75)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

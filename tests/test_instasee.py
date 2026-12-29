@@ -1,4 +1,5 @@
 import csv
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -7,13 +8,50 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from instasee.scripts.fetch import DNSFailure, canonical, fetch, probe, run_downloader
+from instasee.scripts.fetch import DNSFailure, canonical, fetch, network_error, probe, run_downloader
+from instasee.scripts.post import collect, image_url
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstaSeeTest(unittest.TestCase):
+    def test_proxy_timeout_is_not_a_private_post_or_dns_error(self):
+        self.assertEqual(network_error("curl: (28) Failed to connect over proxy 127.0.0.1"),
+                         "NETWORK_CONNECTION_FAILED")
+        self.assertEqual(network_error("curl: (6) Could not resolve host"), "DNS_LOOKUP_FAILED")
+        self.assertIsNone(network_error("HTTP Error 403: Forbidden"))
+        self.assertIsNone(network_error("Login required"))
+
+    def test_image_origin(self):
+        self.assertTrue(image_url("https://scontent.cdninstagram.com/example.jpg"))
+        for link in ["https://cdninstagram.com.example.org/x", "http://pics.fbcdn.net/x",
+                     "https://cdninstagram.com@localhost/x", "file:///example"]:
+            self.assertFalse(image_url(link))
+
+    @patch("instasee.scripts.post.probe")
+    @patch("instasee.scripts.post.photo")
+    @patch("instasee.scripts.post.YoutubeDL")
+    def test_mixed_post_including_failed_slide(self, downloader, photo, probe):
+        client = downloader.return_value.__enter__.return_value
+        client.params = {"outtmpl": {}}
+        client.extract_info.return_value = {
+            "_type": "playlist", "channel": "example", "description": "Пример 💬",
+            "entries": [{"thumbnails": [{"url": "one"}, {"url": "two"}]},
+                        {"formats": [{"format_id": "v1"}]}, None, {"thumbnails": [{}]}]}
+        photo.side_effect = [{"file": "one.jpg"}, {"file": "four.jpg"}]
+        probe.return_value = {"file": "two.mp4", "has_audio": False}
+        with tempfile.TemporaryDirectory() as work, patch.object(Path, "cwd", return_value=Path(work)):
+            path, data = collect("https://www.instagram.com/p/Test_01/?x=secret")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), data)
+            self.assertEqual(data["caption"], "Пример 💬")
+            self.assertEqual(data["count"], 4)
+            self.assertEqual([x.get("file") for x in data["items"]],
+                             ["one.jpg", "two.mp4", None, "four.jpg"])
+            self.assertEqual(data["items"][2]["error"], "MEDIA_UNAVAILABLE")
+            self.assertNotIn("secret", path.read_text(encoding="utf-8"))
+            self.assertEqual(client.process_video_result.call_count, 1)
+
     @patch("instasee.scripts.fetch.subprocess.run")
     def test_dns_errors(self, run):
         for error in ("curl: (6) Could not resolve host: www.instagram.com",
@@ -68,6 +106,15 @@ class InstaSeeTest(unittest.TestCase):
             subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-c:v", "copy",
                             "-an", str(silent)], check=True)
             self.assertFalse(probe(silent)["has_audio"])
+            review = Path(work) / "screen"
+            subprocess.run([sys.executable, str(ROOT / "instasee/scripts/frames.py"),
+                            str(silent), str(review), "--review"], cwd=work, check=True)
+            with (review / "timestamps.csv").open(encoding="utf-8-sig") as f:
+                seconds = [float(r["seconds"]) for r in csv.DictReader(f)]
+            self.assertEqual(seconds[0], 0)
+            self.assertGreaterEqual(seconds[-1], 2.9)
+            self.assertLessEqual(max(b-a for a,b in zip(seconds, seconds[1:])), 1.05)
+            self.assertFalse((review / "frames.zip").exists())
             for name, options, count in (("overview", [], 12), ("step", ["--every", "0.5"], 6),
                                           ("chosen", ["--times", "0", "0.75", "2.1"], 3)):
                 dest = Path(work) / name
