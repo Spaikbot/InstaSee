@@ -68,6 +68,15 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run("another", links, root, False, 50)
 
+    @patch("instasee.scripts.profile.collect", side_effect=ValueError("Login required"))
+    def test_guest_gate_stops_batch_without_network_retry(self, collect):
+        with tempfile.TemporaryDirectory() as work, patch("builtins.print"):
+            links = grid_links("example", ["/reel/Code1/", "/reel/Code2/"], 30)
+            self.assertEqual(run("example", links, Path(work), False, 30), 2)
+            self.assertEqual(collect.call_count, 1)
+            data = json.loads((Path(work) / "profile.json").read_text(encoding="utf-8"))
+            self.assertEqual([r["status"] for r in data["reels"]], ["GUEST_ACCESS_LIMITED", "pending"])
+
     @patch("instasee.scripts.profile.collect", side_effect=ValueError("HTTP Error 429"))
     def test_rate_limit_stops_batch(self, collect):
         self.assertEqual(request_failure("Too Many Requests"), "rate_limited")

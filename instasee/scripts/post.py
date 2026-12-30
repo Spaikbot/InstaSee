@@ -15,15 +15,15 @@ from yt_dlp.utils import DownloadError
 from yt_dlp.networking.exceptions import RequestError
 
 if __package__:
-    from .fetch import canonical, network_error, probe
+    from .fetch import canonical, guest_limited, network_error, probe
 else:
-    from fetch import canonical, network_error, probe
+    from fetch import canonical, guest_limited, network_error, probe
 
 
 def request_failure(error):
     if re.search(r"\bHTTP(?: Error)?[ :]+429\b|too many requests", str(error), re.I):
         return "rate_limited"
-    return network_error(error)
+    return network_error(error) or ("GUEST_ACCESS_LIMITED" if guest_limited(error) else None)
 
 
 class Log:
@@ -145,6 +145,7 @@ def collect(link, speech=False, prepare=False, *, owner=None, output=None):
     if owner:
         video = "bestvideo[ext=mp4][acodec=none][height<=1280]"
     options = dict(quiet=True, logger=log, cachedir=False, socket_timeout=18,
+                   cookiefile=None, cookiesfrombrowser=None, usenetrc=False,
                    retries=1, extractor_retries=1, ignore_no_formats_error=True,
                    merge_output_format="mp4", noprogress=True, updatetime=False,
                    format=f"{video}+bestaudio[ext=m4a]/best[ext=mp4]/{video}" if speech else video)
@@ -208,8 +209,7 @@ def main():
         if failure := network_error(error):
             print(json.dumps({"error": failure}), file=sys.stderr)
             return 75
-        print("POST_UNAVAILABLE: check the direct link and inspect the public post in a browser.",
-              file=sys.stderr)
+        print(json.dumps({"error": request_failure(error) or "POST_UNAVAILABLE"}), file=sys.stderr)
         return 1
     failures = [i["index"] for i in post["items"] if any(k.endswith("error") for k in i)]
     summary = {"manifest": str(path), "items": post["count"], "incomplete": failures}

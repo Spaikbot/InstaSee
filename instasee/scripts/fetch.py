@@ -37,6 +37,13 @@ def network_error(error):
     return None
 
 
+def guest_limited(error):
+    return bool(re.search(
+        r"\blog[ -]?in\b|\bsign[ -]?(?:in|up)\b|login_required|"
+        r"authentication required|--cookies|--username|private (?:post|account|video)",
+        str(error), re.I))
+
+
 def run_downloader(command, work):
     result = subprocess.run(command, cwd=work, timeout=240, stderr=subprocess.PIPE,
                             text=True, errors="replace")
@@ -49,7 +56,11 @@ def run_downloader(command, work):
                              "This does not establish that the Reel is private or missing.")
         if network_error(error):
             raise ConnectionFailure("Check whether this command has network access.")
-    if result.stderr:
+    if result.stderr and guest_limited(result.stderr):
+        # yt-dlp can suggest browser cookies even on an otherwise successful run.
+        if result.returncode:
+            print(json.dumps({"error": "GUEST_ACCESS_LIMITED"}), file=sys.stderr)
+    elif result.stderr:
         sys.stderr.write(result.stderr)
     result.check_returncode()
 
@@ -95,7 +106,8 @@ def fetch(link, speech=False, check=False):
         formats = f"{video}+bestaudio[ext=m4a]/best[ext=mp4]/{video}" if speech else video
         command = [
             sys.executable, "-B", "-P", "-m", "yt_dlp", "--ignore-config",
-            "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--playlist-items", "1",
+            "--no-plugin-dirs", "--no-cache-dir", "--no-cookies", "--no-cookies-from-browser",
+            "--no-playlist", "--playlist-items", "1",
             "--socket-timeout", "18", "--retries", "1", "--extractor-retries", "1",
             "--no-overwrites", "--no-progress", "--no-mtime",
             "--merge-output-format", "mp4", "-f", formats, "-o", "clip.%(ext)s"

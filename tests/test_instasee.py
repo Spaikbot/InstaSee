@@ -51,6 +51,10 @@ class InstaSeeTest(unittest.TestCase):
             self.assertEqual(data["items"][2]["error"], "MEDIA_UNAVAILABLE")
             self.assertNotIn("secret", path.read_text(encoding="utf-8"))
             self.assertEqual(client.process_video_result.call_count, 1)
+            opts = downloader.call_args.args[0]
+            self.assertIsNone(opts["cookiefile"])
+            self.assertIsNone(opts["cookiesfrombrowser"])
+            self.assertFalse(opts["usenetrc"])
 
     @patch("instasee.scripts.fetch.subprocess.run")
     def test_dns_errors(self, run):
@@ -81,7 +85,22 @@ class InstaSeeTest(unittest.TestCase):
             self.assertTrue(result["metadata_accessible"])
             self.assertFalse(result["downloaded"])
             self.assertIn("--simulate", run.call_args.args[0])
+            for flag in ("--ignore-config", "--no-cookies", "--no-cookies-from-browser"):
+                self.assertIn(flag, run.call_args.args[0])
             self.assertEqual(cached.read_bytes(), b"untouched")
+
+    @patch("instasee.scripts.fetch.sys.stderr")
+    @patch("instasee.scripts.fetch.subprocess.run")
+    def test_guest_output_no_sign_in_prompts(self, run, stderr):
+        hint = "Login required. Use --cookies-from-browser to sign in"
+        run.return_value = subprocess.CompletedProcess([], 0, stderr="WARNING: " + hint)
+        run_downloader([], ".")
+        stderr.write.assert_not_called()
+        run.return_value = subprocess.CompletedProcess([], 1, stderr="ERROR: " + hint)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_downloader([], ".")
+        output = "".join(c.args[0] for c in stderr.write.call_args_list)
+        self.assertEqual(json.loads(output), {"error": "GUEST_ACCESS_LIMITED"})
 
     def test_strip_tracking(self):
         for kind in ("p", "reel", "reels", "tv"):

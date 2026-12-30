@@ -115,7 +115,8 @@ def run(owner, links, folder, speech, limit):
                     "other_owner" if str(exc) == "PROFILE_MISMATCH" else "unavailable")
             save(path, batch)
             failures = 0 if row["status"] == "downloaded" else failures + 1
-            if failures >= 3 or row["status"] in ("DNS_LOOKUP_FAILED", "NETWORK_CONNECTION_FAILED", "rate_limited"):
+            if failures >= 3 or row["status"] in (
+                    "DNS_LOOKUP_FAILED", "NETWORK_CONNECTION_FAILED", "rate_limited", "GUEST_ACCESS_LIMITED"):
                 break
             if i < len(links):
                 time.sleep(1)
@@ -125,6 +126,8 @@ def run(owner, links, folder, speech, limit):
                "pending": statuses.count("pending")}
     if "rate_limited" in statuses:
         summary["rate_limited"] = True
+    if "GUEST_ACCESS_LIMITED" in statuses:
+        summary["guest_access_limited"] = True
     for status in statuses:
         if status in ("DNS_LOOKUP_FAILED", "NETWORK_CONNECTION_FAILED"):
             summary["error"] = status
