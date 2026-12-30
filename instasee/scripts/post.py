@@ -2,6 +2,7 @@
 import argparse
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -19,15 +20,21 @@ else:
     from fetch import canonical, network_error, probe
 
 
+def request_failure(error):
+    if re.search(r"\bHTTP(?: Error)?[ :]+429\b|too many requests", str(error), re.I):
+        return "rate_limited"
+    return network_error(error)
+
+
 class Log:
     def debug(self, message):
         pass
 
     def warning(self, message):
-        self.failure = network_error(message) or self.failure
+        self.failure = request_failure(message) or self.failure
 
     def error(self, message):
-        self.failure = network_error(message)
+        self.failure = request_failure(message) or self.failure
 
     failure = None
 
@@ -56,7 +63,7 @@ def photo(ydl, item, folder):
                 frame.save(path, quality=96, subsampling=0)
                 return {"file": str(path), "width": frame.width, "height": frame.height}
         except (OSError, RequestError, ValueError) as error:
-            if network_error(error):
+            if request_failure(error):
                 raise
     raise ValueError("No readable image")
 
@@ -98,10 +105,45 @@ def screen_text(record, folder, caption):
         record["ocr_status"] = "Read the images directly"
 
 
-def collect(link, speech=False, prepare=False):
+def discussion(raw, entries):
+    """Keep the public preview once per post. Never copy account IDs or profiles."""
+    comments = raw.get("comments") or next(
+        (e["comments"] for e in entries if e and e.get("comments")), [])
+    total = raw.get("comment_count")
+    owner = (raw.get("channel") or "").casefold()
+    seen, rows = set(), []
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        text = " ".join((comment.get("text") or "").split())
+        key = comment.get("id") or (comment.get("author"), text)
+        if not text or key in seen:
+            continue
+        seen.add(key)
+        text = re.sub(r"(?i)https?://\S+|[\w.+-]*@[\w.-]+|\+?\d[\d ()-]{8,}\d", "[…]", text)
+        rows.append({"text": text, "creator": bool(owner and owner == (comment.get("author") or "").casefold()),
+                     "likes": comment.get("like_count")})
+    return {"reported": total, "received": len(rows),
+            "status": "preview" if rows else ("none_reported" if total == 0 else "unavailable"),
+            "comments": rows}
+
+
+def prepare_media(manifest, post):
+    for record in post["items"]:
+        if "file" in record:
+            dest = Path(record["file"]).parent
+            if record["type"] == "video":
+                review(record, dest)
+            screen_text(record, dest, post["caption"])
+            manifest.write_text(json.dumps(post, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def collect(link, speech=False, prepare=False, *, owner=None, output=None):
     url, code = canonical(link)
     log = Log()
     video = "bestvideo[ext=mp4][acodec=none]"
+    if owner:
+        video = "bestvideo[ext=mp4][acodec=none][height<=1280]"
     options = dict(quiet=True, logger=log, cachedir=False, socket_timeout=18,
                    retries=1, extractor_retries=1, ignore_no_formats_error=True,
                    merge_output_format="mp4", noprogress=True, updatetime=False,
@@ -110,10 +152,12 @@ def collect(link, speech=False, prepare=False):
         raw = ydl.extract_info(url, download=False, process=False)
         if not raw:
             raise ValueError("Instagram returned no post data")
+        if owner and (raw.get("channel") or "").casefold() != owner.casefold():
+            raise ValueError("PROFILE_MISMATCH")
         entries = list(raw["entries"]) if raw.get("_type") == "playlist" else [raw]
         if not entries:
             raise ValueError("No post items returned")
-        base = Path.cwd() / "InstaSee-output"
+        base = output or Path.cwd() / "InstaSee-output"
         base.mkdir(exist_ok=True)
         ignore = base / ".gitignore"
         if not ignore.exists():
@@ -123,6 +167,7 @@ def collect(link, speech=False, prepare=False):
         post = {"url": url, "author": raw.get("channel"),
                 "caption": raw.get("description") or next(
                     (i["description"] for i in entries if i and i.get("description")), None),
+                "discussion": discussion(raw, entries),
                 "count": len(entries), "items": []}
         for number, item in enumerate(entries, 1):
             dest = folder / f"{number:02}"
@@ -144,16 +189,10 @@ def collect(link, speech=False, prepare=False):
                     result["type"] = "image"
                     result.update(photo(ydl, item, dest))
             except (DownloadError, RequestError, OSError, ValueError, subprocess.SubprocessError) as exc:
-                result["error"] = network_error(exc) or log.failure or "MEDIA_UNAVAILABLE"
+                result["error"] = request_failure(exc) or log.failure or "MEDIA_UNAVAILABLE"
             manifest.write_text(json.dumps(post, ensure_ascii=False, indent=2), encoding="utf-8")
         if prepare:
-            for record in post["items"]:
-                if "file" in record:
-                    dest = Path(record["file"]).parent
-                    if record["type"] == "video":
-                        review(record, dest)
-                    screen_text(record, dest, post["caption"])
-                    manifest.write_text(json.dumps(post, ensure_ascii=False, indent=2), encoding="utf-8")
+            prepare_media(manifest, post)
         return manifest, post
 
 
