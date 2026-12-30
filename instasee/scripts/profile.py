@@ -12,10 +12,12 @@ from yt_dlp.utils import DownloadError
 from yt_dlp.networking.exceptions import RequestError
 
 if __package__:
-    from .post import collect, prepare_media, request_failure
+    from .post import collect, prepare_media, request_failure, refresh
+    from .history import history, previous, compare, manifest_path
     from .fetch import canonical
 else:
-    from post import collect, prepare_media, request_failure
+    from post import collect, prepare_media, request_failure, refresh
+    from history import history, previous, compare, manifest_path
     from fetch import canonical
 
 
@@ -63,7 +65,7 @@ def analyze(path):
     return "partial" if any(k.endswith("error") for i in post["items"] for k in i) else "prepared"
 
 
-def run(owner, links, folder, speech, limit):
+def run(owner, links, folder, speech, limit, refresh_media=False):
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "profile.json"
@@ -72,15 +74,19 @@ def run(owner, links, folder, speech, limit):
     if not (folder / ".gitignore").exists():
         with (folder / ".gitignore").open("x", encoding="utf-8") as file:
             file.write("*\n")
-    batch = {"owner": owner, "limit": limit, "speech": speech,
+    batch = {"owner": owner, "limit": limit, "speech": speech, "started_ns": time.time_ns(),
+             "refresh_media": refresh_media,
              "reels": [{"url": link, "status": "pending"} for link in links]}
     if path.exists():
-        previous = json.loads(path.read_text(encoding="utf-8"))
-        if (previous["owner"] != owner or previous["speech"] != speech or
-                [r["url"] for r in previous["reels"]] != links):
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if (saved["owner"] != owner or saved["speech"] != speech or
+                saved.get("refresh_media", False) != refresh_media or
+                [r["url"] for r in saved["reels"]] != links):
             raise ValueError("Different input. Choose a new output directory.")
-        batch = previous
+        batch = saved
+        batch.setdefault("started_ns", path.stat().st_mtime_ns)
         batch["limit"] = limit
+    runs = history(folder, batch)
     save(path, batch)
     jobs = []
     def update(wait=False):
@@ -97,24 +103,34 @@ def run(owner, links, folder, speech, limit):
         for i, row in enumerate(batch["reels"], 1):
             update()
             if row["status"] == "prepared" and row.get("manifest"):
-                done = (folder / row["manifest"]).resolve()
-                if done.is_relative_to(folder) and done.is_file():
+                if manifest_path(folder, row).is_file():
                     continue
-            row.pop("manifest", None)
+            for key in ("manifest", "source_run", "snapshot"):
+                row.pop(key, None)
             print(f"{i}/{len(links)} {row['url']}", flush=True)
             try:
-                manifest, post = collect(row["url"], speech, owner=owner, output=folder)
-                row.update(manifest=manifest.relative_to(folder).as_posix(), status="downloaded")
-                error = next((r.get("error") for r in post["items"] if r.get("error")), None)
-                if error:
-                    row["status"] = error
+                cached = None if refresh_media else previous(runs, row["url"], owner, speech)
+                if cached:
+                    original, _, _ = cached
+                    snapshot = refresh(row["url"], owner)
+                    if snapshot["count"] != 1:
+                        raise ValueError("Unexpected media count")
+                    source = original.parent.parent
+                    row.update(source_run=source.name, manifest=original.relative_to(source).as_posix(),
+                               snapshot=snapshot, status="prepared")
                 else:
-                    jobs.append((pool.submit(analyze, manifest), row))
+                    manifest, post = collect(row["url"], speech, owner=owner, output=folder)
+                    row.update(manifest=manifest.relative_to(folder).as_posix(), status="downloaded")
+                    error = next((r.get("error") for r in post["items"] if r.get("error")), None)
+                    if error:
+                        row["status"] = error
+                    else:
+                        jobs.append((pool.submit(analyze, manifest), row))
             except (OSError, RequestError, ValueError, DownloadError) as exc:
                 row["status"] = request_failure(exc) or (
                     "other_owner" if str(exc) == "PROFILE_MISMATCH" else "unavailable")
             save(path, batch)
-            failures = 0 if row["status"] == "downloaded" else failures + 1
+            failures = 0 if row["status"] in ("downloaded", "prepared") else failures + 1
             if failures >= 3 or row["status"] in (
                     "DNS_LOOKUP_FAILED", "NETWORK_CONNECTION_FAILED", "rate_limited", "GUEST_ACCESS_LIMITED"):
                 break
@@ -122,8 +138,12 @@ def run(owner, links, folder, speech, limit):
                 time.sleep(1)
         update(True)
     statuses = [r["status"] for r in batch["reels"]]
+    changes = compare(folder, batch, runs)
+    save(folder / "changes.json", changes)
     summary = {"index": str(path), "found": len(links), "prepared": statuses.count("prepared"),
-               "pending": statuses.count("pending")}
+               "pending": statuses.count("pending"), "baseline": changes["baseline"],
+               "reused": changes["reused"], "first_seen": len(changes["first_seen"]),
+               "changed": len(changes["changed"])}
     if "rate_limited" in statuses:
         summary["rate_limited"] = True
     if "GUEST_ACCESS_LIMITED" in statuses:
@@ -142,11 +162,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=30)
     parser.add_argument("--speech", action="store_true", help="For a selection of spoken clips")
+    parser.add_argument("--refresh-media", action="store_true", help="Reprocess even previously seen media")
     args = parser.parse_args()
     try:
         owner = username(args.profile)
         links = grid_links(owner, args.links.read_text(encoding="utf-8-sig").splitlines(), args.limit)
-        return run(owner, links, args.output, args.speech, args.limit)
+        return run(owner, links, args.output, args.speech, args.limit, args.refresh_media)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

@@ -138,9 +138,7 @@ def prepare_media(manifest, post):
             manifest.write_text(json.dumps(post, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def collect(link, speech=False, prepare=False, *, owner=None, output=None):
-    url, code = canonical(link)
-    log = Log()
+def client(log, speech=False, owner=None):
     video = "bestvideo[ext=mp4][acodec=none]"
     if owner:
         video = "bestvideo[ext=mp4][acodec=none][height<=1280]"
@@ -149,15 +147,37 @@ def collect(link, speech=False, prepare=False, *, owner=None, output=None):
                    retries=1, extractor_retries=1, ignore_no_formats_error=True,
                    merge_output_format="mp4", noprogress=True, updatetime=False,
                    format=f"{video}+bestaudio[ext=m4a]/best[ext=mp4]/{video}" if speech else video)
-    with YoutubeDL(options) as ydl:
-        raw = ydl.extract_info(url, download=False, process=False)
-        if not raw:
-            raise ValueError("Instagram returned no post data")
-        if owner and (raw.get("channel") or "").casefold() != owner.casefold():
-            raise ValueError("PROFILE_MISMATCH")
-        entries = list(raw["entries"]) if raw.get("_type") == "playlist" else [raw]
-        if not entries:
-            raise ValueError("No post items returned")
+    return YoutubeDL(options)
+
+
+def extract(ydl, url, owner):
+    raw = ydl.extract_info(url, download=False, process=False)
+    if not raw:
+        raise ValueError("Instagram returned no post data")
+    if owner and (raw.get("channel") or "").casefold() != owner.casefold():
+        raise ValueError("PROFILE_MISMATCH")
+    entries = list(raw["entries"]) if raw.get("_type") == "playlist" else [raw]
+    if not entries:
+        raise ValueError("No post items returned")
+    return {"url": url, "author": raw.get("channel"),
+            "caption": raw.get("description") or next(
+                (i["description"] for i in entries if i and i.get("description")), None),
+            "discussion": discussion(raw, entries), "count": len(entries)}, entries
+
+
+def refresh(link, owner):
+    """Recheck the public preview without fetching video or audio."""
+    url, _ = canonical(link)
+    with client(Log(), owner=owner) as ydl:
+        snapshot, _ = extract(ydl, url, owner)
+        return snapshot
+
+
+def collect(link, speech=False, prepare=False, *, owner=None, output=None):
+    url, code = canonical(link)
+    log = Log()
+    with client(log, speech, owner) as ydl:
+        post, entries = extract(ydl, url, owner)
         base = output or Path.cwd() / "InstaSee-output"
         base.mkdir(exist_ok=True)
         ignore = base / ".gitignore"
@@ -165,11 +185,7 @@ def collect(link, speech=False, prepare=False, *, owner=None, output=None):
             ignore.write_text("*\n", encoding="utf-8")
         folder = Path(mkdtemp(prefix=code + "-", dir=base))
         manifest = folder / "post.json"
-        post = {"url": url, "author": raw.get("channel"),
-                "caption": raw.get("description") or next(
-                    (i["description"] for i in entries if i and i.get("description")), None),
-                "discussion": discussion(raw, entries),
-                "count": len(entries), "items": []}
+        post["items"] = []
         for number, item in enumerate(entries, 1):
             dest = folder / f"{number:02}"
             dest.mkdir()

@@ -23,6 +23,14 @@ For `instagram.com/USER/` or `instagram.com/USER/reels/`, use the profile workfl
 4. Run `python -B -X utf8 "<SKILL>/scripts/digest.py" "<run folder>/profile.json" --terms "topic" "other term"` with actual project terms. Read overview.json and evidence.jsonl in batches, including low-match clips. For each clip review the full transcript, captions, visible examples, comments and screen evidence. Use the original files to resolve doubtful points. Term matches only guide reading order. Never equate file preparation with review.
 5. Give coverage (requested, found, analyzed, partial, missing, comments received vs reported), then a short list of the most applicable Reels. Rank by project need, strength of evidence and effort to test. Prefer distinct ideas. Cite links and moments. Explain why some popular examples were excluded. Give a first experiment and a way to measure it.
 
+## Profile memory
+
+For each new visit, refresh the visible guest grid. Use a fresh direct child of the **current project's** `InstaSee-output` as the run folder, for example `InstaSee-output/review-20261230-142513`. Keep that same folder only when resuming an interrupted job. Never reuse yesterday's links as evidence of today's grid. If the grid is inaccessible, label any historical analysis as such. Never combine unrelated projects.
+
+The script finds earlier samples from the same account and speech mode, including older installations. It reuses original video, frames and transcripts by Reel code, then checks the guest caption and discussion again. For a cached entry use the current evidence.jsonl or snapshot, since the original post.json still contains the original caption and comments. Its manifest path is relative to the sibling folder named by source_run. Use --refresh-media in a fresh run for a requested media recheck or suspected video replacement.
+
+Read changes.json first. For repeat visits lead with findings that change the project's priorities. Review first_seen, returning, changed and incomplete items, including newly visible comments. Check unchanged evidence again if the project's question changed. Avoid repeating previous advice when nothing relevant changed. Report sample sizes, reuse, and unverified items. First seen means new to this history. A clip outside the sample may simply have moved below the limit. Preview changes do not prove comment publication or deletion. Distinguish changes in reported totals from newly visible text. Never claim that unchanged metadata verifies the video bytes.
+
 ## Collect the selected post
 
 Use the installed skill directory as SKILL and the active writable workspace as the working directory. Start with `post.py` for direct Instagram links, including /p/ photos. Search snippets and a link preview cannot establish what the post contains. Resolve /share/ links in a guest browser session to their direct post URL. Pass the clean HTTPS URL as a single quoted argument with tracking removed.

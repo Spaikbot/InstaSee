@@ -6,6 +6,11 @@ from pathlib import Path
 import re
 import unicodedata
 
+if __package__:
+    from .history import load_post
+else:
+    from history import load_post
+
 
 def read(path):
     return Path(path).read_text(encoding="utf-8-sig")
@@ -76,13 +81,11 @@ def digest(index, terms=()):
     records = []
     for n, row in enumerate(data["reels"], 1):
         entry = {"number": n, **row}
+        entry.pop("snapshot", None)
         records.append(entry)
         if not row.get("manifest"):
             continue
-        path = (index.parent / row["manifest"]).resolve()
-        if not path.is_relative_to(index.parent):
-            raise ValueError("Invalid manifest location")
-        post = json.loads(read(path))
+        path, post = load_post(index.parent, row)
         discussion = post.get("discussion", {})
         entry.update(caption=post.get("caption"), received=discussion.get("received", 0),
                      reported=discussion.get("reported"), discussion=reactions(discussion),
