@@ -1,6 +1,6 @@
 ---
 name: instasee
-description: "Analyze Instagram profile links, /USER/reels/, individual posts, carousels and Reels in a project chat. Review up to 50 videos, comments, captions, screen text, images and speech. Разбор профиля и постов Инстаграм, отбор рилсов и анализ комментариев для проекта. Skip links supplied only for posting, messaging or citation."
+description: "Analyze Instagram posts, carousels and up to 50 profile Reels in the current project. Search the offline InstaSee idea library, rank recommendations and record decisions. Разбор профиля и постов Инстаграм, поиск по архиву InstaSee, оценка идей и учёт решений проекта. Skip links supplied only for posting, messaging or citation."
 ---
 
 # InstaSee
@@ -12,6 +12,12 @@ A bare Instagram post in a project means “What is useful here for this project
 Use only material available to an Instagram guest. This applies to every step, including shared links, profiles, comments, retries and browser fallbacks. Never ask anyone to log in, register, provide cookies, codes or credentials, or take over the browser for authentication. Never use an existing account session, export cookies, or sign anyone out. Use a browser only if it is known to be signed out of Instagram or a fresh isolated guest session is available. If unsure, skip that browser.
 
 At a sign-in wall or GUEST_ACCESS_LIMITED, stop trying to open the gated material. Do not retry it as a network error or suggest ways to unlock it. Continue with available guest material. Report coverage and gaps briefly, without a request for user action. If nothing is visible, say so and finish.
+
+## Project library for single posts, profiles and offline questions
+
+Run `<SKILL>/scripts/library.py` with the skill interpreter from the active project root. For a direct post, collect it first. Before recommending changes read `context` and compare the saved brief with the current project and explicit task. After collecting posts, run `sync` to index the project's local manifests. Check skipped sources. For archive questions and decision updates use the library directly without Instagram, even if a link is used to identify a previously reviewed item. See [the workflow and exact JSON format](references/library.md).
+
+After review, use `apply` to save a minimal grounded project brief and useful ideas, including references and ratings. Reuse matching IDs and record explicit decisions with `decide`. Do not create a recommendation just to fill a quota. Distinguish an indexed source from a reviewed idea. Rank open ideas using the project's weights and current constraints. Give a brief reason, a source moment and a measurable first action. Link the local index.html for the full selection. Only write analysis outputs under InstaSee-output unless the user separately requests implementation.
 
 ## Profile or Reels tab
 

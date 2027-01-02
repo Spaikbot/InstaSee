@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>InstaSee · Библиотека проекта</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5f0;color:#173b39;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1100px;margin:auto;padding:28px 24px}header,.row,.tools,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{font-weight:700;margin-bottom:20px}header span{font-size:13px;font-weight:500}section{border-radius:20px;background:#113c38;color:#faf9ef;padding:clamp(22px,4vw,42px)}h1,h2,p{margin:0 0 10px}h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.04em;line-height:1.13}section p{max-width:780px}section b,section summary{color:#d0f2aa}section .row{justify-content:flex-start;gap:16px 35px;margin-top:18px}section b{font-size:24px;padding-right:3px}summary{cursor:pointer;font-weight:600}details{margin-top:14px}nav{justify-content:flex-start;margin:22px 0 16px}button,input,select{font:inherit;border:1px solid #c9d4cd;color:inherit;background:white;border-radius:10px;padding:9px 14px;max-width:100%}button{cursor:pointer;border-radius:22px;font-size:14px}button[aria-pressed=true]{background:#164a43;color:white}input{flex:1;min-width:180px}.tools{margin-bottom:20px}article{display:grid;grid-template-columns:125px 1fr;gap:22px;background:white;border-radius:18px;padding:22px;margin-bottom:14px;overflow-wrap:anywhere;border:1px solid #e6e9e1}article img{width:125px;border-radius:10px;display:block;max-height:225px;object-fit:contain;background:#eef0e9}h2{font-size:22px;line-height:1.23;letter-spacing:-.02em}article .row{margin-bottom:9px}a{color:#096853;text-decoration-thickness:1px;text-underline-offset:3px}small,.hint{color:#54706d;font-size:14px}.label{border-radius:6px;padding:4px 10px;font-weight:600;font-size:13px;background:#edf0ea}.planned{background:#ffebbe}.implemented{background:#d6f1dc}.rejected{background:#ffe5de}.score{color:#075746;font-size:20px}dl{display:grid;grid-template-columns:minmax(115px,20%) 1fr;gap:10px;font-size:15px}dd{margin:0}dt{font-weight:600}.links{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;margin-top:8px}.rating{margin:8px 0;padding:10px 12px;background:#f4f7f2;border-radius:8px}article summary{font-size:14px}.note{font-size:14px;padding-left:12px;border-left:3px solid #9fcaa6}footer{margin-top:18px}section dl{overflow-wrap:anywhere}button:hover,a:hover{color:#b55c27}
+@media(max-width:640px){main{padding:18px 12px}article{display:block;padding:16px}aside{float:right;margin:0 0 12px 12px}article img{width:75px}dl{display:block}dd{margin-bottom:8px}nav{gap:6px}button{padding:6px 10px}h2{font-size:20px}article .row{justify-content:flex-start}details{clear:both}}
+@media print{article{break-inside:avoid}nav,.tools{display:none}section,section b,section summary{color:inherit}}
+</style></head>
+<body><main>
+<header>InstaSee <span>Локальная библиотека проекта</span></header>
+<section id="brief"></section>
+<nav aria-label="Статус идеи" id="tabs"></nav>
+<div class="tools"><input type="search" aria-label="Поиск по карточкам" placeholder="Поиск по карточкам, источникам и решениям">
+<select id="order" aria-label="Сортировка"><option value="score">По полезности</option><option value="new">Сначала новые</option><option value="updated">По обновлению</option></select>
+<span id="count" aria-live="polite"></span></div>
+<div id="items"></div>
+<footer class="hint">Оценка отражает применимость к проекту. Чтобы изменить решение, назовите в чате InstaSee код идеи, статус и причину. После обновления откройте библиотеку заново.</footer>
+</main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+const $=id=>document.getElementById(id), data=JSON.parse($('data').textContent), p=data.project;
+const labels={open:"К рассмотрению",all:"Все",saved:"Сохранено",planned:"В плане",deferred:"Отложено",implemented:"Внедрено",rejected:"Отклонено"};
+const names={stage:"Этап",tools:"Инструменты",existing:"Уже есть",problems:"Задачи",preferences:"Предпочтения",basis:"Основания"};
+const ratings={fit:"Соответствие",benefit:"Польза",novelty:"Новизна",feasibility:"Реализуемость",evidence:"Достоверность",feedback:"Отклик"};
+function el(parent,tag,text,cls){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;parent.append(node);return node}
+function pair(dl,title,text){el(dl,'dt',title);el(dl,'dd',text)}
+function link(parent,title,url){const a=el(parent,'a',title);a.href=url;a.rel='noreferrer noopener';a.target='_blank';return a}
+function clock(t){return [Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')}
+const brief=$('brief');el(brief,'h1',p.name||'Идеи проекта');el(brief,'p',p.goal||'Локальный архив источников');
+const stat=el(brief,'div',null,'row');
+for(const [n,title] of [[data.sources,'источников'],[data.ideas.length,'идей'],[data.ideas.filter(c=>c.status==='implemented').length,'внедрено']]){
+ const s=el(stat,'span');el(s,'b',n);s.append(' '+title)
+}
+const extra=el(brief,'details');el(extra,'summary','Контекст проекта и веса критериев');const dl=el(extra,'dl');
+for(const key in names)if(p[key])pair(dl,names[key],p[key]);
+pair(dl,'Веса',Object.keys(ratings).map(k=>ratings[k]+' '+p.weights[k]+'%').join(' · '));
+el(extra,'p','Каждый критерий оценивается от 0 до 5. Если содержательных комментариев нет, доля остальных критериев увеличивается пропорционально.');
+function card(c){
+ const item=el($('items'),'article');item.id=c.id;
+ const aside=el(item,'aside'),pic=c.refs.find(r=>r.frame);
+ if(pic){const img=el(link(aside,'',pic.frame),'img');img.loading='lazy';img.src=pic.frame;img.alt=pic.frame_at==null?'Изображение':'Кадр '+clock(pic.frame_at)}
+ const body=el(item,'div'),head=el(body,'div',null,'row');
+ el(head,'span',labels[c.status],'label '+c.status);el(head,'small',c.id);el(head,'b',c.score+' / 100','score');
+ el(body,'h2',c.title);el(body,'p',c.finding,'hint');el(body,'p',c.application);
+ if(c.decisions.length)el(body,'p',c.decisions.at(-1).reason,'note');
+ for(const r of c.refs){
+ const links=el(body,'div',null,'links');link(links,'Instagram ↗',r.url);
+ if(r.clip)link(links,clock(r.second)+' ▶',r.clip);else if(r.second!=null)el(links,'span',clock(r.second));
+ if(r.frame)link(links,r.frame_at==null?'Слайд '+r.item:'Кадр '+clock(r.frame_at),r.frame)
+ }
+ const detail=el(body,'details');el(detail,'summary','Проверка, оценка и решения');const info=el(detail,'dl');
+ pair(info,'В проекте',c.basis);pair(info,'Как проверить',c.test);pair(info,'Сложность',c.effort);
+ el(detail,'p',Object.keys(ratings).map(k=>ratings[k]+' '+(c.ratings[k]??'без оценки')).join(' · '),'rating');
+ for(const d of c.decisions)el(detail,'p',d.at.slice(0,10)+' · '+labels[d.status]+' · '+d.reason,'note');
+}
+let active=data.ideas.some(c=>['saved','planned'].includes(c.status))?'open':'all';const input=document.querySelector('input'),order=$('order');
+function draw(){
+ const words=input.value.toLowerCase().trim().split(/\s+/);
+ const rows=data.ideas.filter(c=>(active==='all'||active===c.status||(active==='open'&&['saved','planned'].includes(c.status)))&&words.every(w=>[c.id,c.title,c.finding,c.basis,c.application,c.test,c.effort,...c.refs.map(r=>r.url),...c.decisions.map(d=>d.reason)].join(' ').toLowerCase().includes(w)));
+ if(order.value!=='score'){const field=order.value==='new'?'created':'updated';rows.sort((a,b)=>b[field].localeCompare(a[field]))}
+ $('items').replaceChildren();$('count').textContent=rows.length+' из '+data.ideas.length;
+ if(!rows.length)el($('items'),'p','Подходящих карточек нет.');rows.forEach(card);
+ for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.value===active))
+}
+for(const [key,name] of Object.entries(labels)){
+ const btn=el($('tabs'),'button',name);btn.value=key;btn.onclick=()=>{active=key;draw()}
+}
+input.oninput=order.onchange=draw;draw();
+</script></body></html>
